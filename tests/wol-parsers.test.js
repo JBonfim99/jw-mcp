@@ -13,6 +13,7 @@ import {
   parseWorkbookWeek,
   parseMeetingsPage,
   parseSearchResults,
+  boxLeadFromHeading,
 } from '../src/tools/wol-document.js';
 import { selectParagraphs, isoWeek, parsePages, parseParagraphRefs } from '../src/tools/study-tools.js';
 import { vttToText, extractVideoId, parseVtt, cuesToTimestamped } from '../src/tools/captions-tool.js';
@@ -299,4 +300,24 @@ test('songbook', () => {
   assert.deepEqual(song.stanzas[0], ['Ouve a minha oração, Pai.', 'Presta atenção em mim.', 'Alivia essa angústia', 'Que parece não ter fim.']);
   assert.deepEqual(song.chorus, ['Deixe Deus levar seus fardos;', 'Ele está sempre ao seu lado.', 'Quem confia em Jeová', 'Jamais sozinho ficará.']);
   assert.equal(song.see_also, 'Veja também Sal. 22:5; 31:1-24.');
+});
+
+// ---------------------------------------------------------------------------
+test('review box: título com ". . ." vira o início de cada pergunta', () => {
+  const html = `<html><body><article id="article" class="article pub-w docClass-40"><div class="bodyTxt">
+<p id="p36" data-pid="36" class="qu"><strong>1.</strong> Pergunta?</p><div class="gen-field" id="p37" data-pid="37">Sua resposta</div>
+<p id="p7" data-pid="7" data-rel-pid="[36]"><span class="parNum" data-pnum="1"></span>Texto do parágrafo.</p></div>
+<div class="blockTeach"><aside><div id="p27" data-pid="27" class="boxTtl"><h2><strong>COMO NOS PROTEGER CONTRA “O ESPÍRITO DO MUNDO” EM RELAÇÃO . . .</strong></h2></div>
+<div class="boxContent"><ul><li><p id="p28" data-pid="28"> à nossa linguagem?</p><div class="gen-field" id="p29" data-pid="29">Sua resposta</div></li>
+<li><p id="p30" data-pid="30"> ao uso da internet?</p><div class="gen-field" id="p31" data-pid="31">Sua resposta</div></li></ul></div></aside></div></article></body></html>`;
+  const wt = parseWatchtowerStudy(html, { readWords: pt.read });
+  assert.deepEqual(wt.review_questions, [
+    'Como nos proteger contra “o espírito do mundo” em relação à nossa linguagem?',
+    'Como nos proteger contra “o espírito do mundo” em relação ao uso da internet?',
+  ]);
+});
+
+test('boxLeadFromHeading: mantém nomes próprios e ignora título sem reticências', () => {
+  assert.equal(boxLeadFromHeading('COMO JEOVÁ NOS AJUDA EM RELAÇÃO …'), 'Como Jeová nos ajuda em relação');
+  assert.equal(boxLeadFromHeading('QUAL É A SUA RESPOSTA?'), null);
 });

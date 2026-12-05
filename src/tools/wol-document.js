@@ -166,6 +166,26 @@ const shortScriptures = (list) =>
 // Watchtower study article
 // ---------------------------------------------------------------------------
 
+const TRAILING_ELLIPSIS = /\s*(?:\.\s?\.\s?\.|…)\s*$/;
+// Words that keep their capital when an all-caps heading becomes sentence case.
+const PROPER_NOUNS = ['Jeová', 'Jesus', 'Cristo', 'Deus', 'Satanás', 'Diabo', 'Bíblia', 'Reino', 'Jehovah', 'God', 'Jesus', 'Satan', 'Bible', 'Jehová', 'Dios', 'Biblia'];
+
+/** Question stem from a review-box title ending in ". . .", or null. */
+export function boxLeadFromHeading(text) {
+  const t = clean(text);
+  if (!TRAILING_ELLIPSIS.test(t)) return null;
+  let stem = t.replace(TRAILING_ELLIPSIS, '');
+  const letters = stem.replace(/[^\p{L}]/gu, '');
+  if (letters && letters === letters.toUpperCase()) {
+    stem = stem.toLocaleLowerCase('pt-BR');
+    for (const name of PROPER_NOUNS) {
+      stem = stem.replace(new RegExp(`(?<![\\p{L}])${name.toLocaleLowerCase('pt-BR')}(?![\\p{L}])`, 'gu'), name);
+    }
+    stem = stem.replace(/\p{L}/u, (c) => c.toLocaleUpperCase('pt-BR'));
+  }
+  return stem;
+}
+
 export function parseWatchtowerStudy(html, opts = {}) {
   const { title, citation, blocks } = parseArticleBlocks(html, opts);
   const $ = cheerio.load(html);
@@ -197,6 +217,7 @@ export function parseWatchtowerStudy(html, opts = {}) {
   let section = { heading: null, items: [] };
   result.sections.push(section);
   let objectiveNext = false;
+  let boxLead = null;
 
   for (const b of blocks) {
     if (b.type === 'meta') {
@@ -215,8 +236,15 @@ export function parseWatchtowerStudy(html, opts = {}) {
       section = { heading: b.text, items: [], review: true };
       continue;
     }
-    if (b.type === 'box_heading') continue;
+    if (b.type === 'box_heading') {
+      // Newer review boxes have no "Qual é a sua resposta?" title: the title
+      // itself is the start of each question ("COMO NOS PROTEGER ... EM
+      // RELAÇÃO . . .") and the list items only carry the ending.
+      boxLead = boxLeadFromHeading(b.text);
+      continue;
+    }
     if (b.type === 'heading2' || b.type === 'heading3') {
+      boxLead = null;
       if (/qual é a sua resposta|can you answer|qué respondería/i.test(b.text)) {
         section = { heading: b.text, items: [], review: true };
         continue;
@@ -249,7 +277,7 @@ export function parseWatchtowerStudy(html, opts = {}) {
       continue;
     }
     if (section.review || b.type === 'box') {
-      if (b.asks_answer || section.review) result.review_questions.push(b.text);
+      if (b.asks_answer || section.review) result.review_questions.push(boxLead ? `${boxLead} ${b.text}` : b.text);
       continue;
     }
     if (b.type === 'paragraph') {
