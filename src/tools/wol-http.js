@@ -32,9 +32,44 @@ export function clearWolCache() {
   cache.clear();
 }
 
+// Akamai bot-challenge / block pages. Real WOL pages are large; these are small.
+const CHALLENGE_RE = /bm-verify|sec-if-cpt|_abck|akamai|access denied|request unsuccessful|challenge/i;
+const MIN_REAL_PAGE_BYTES = 2000;
+
+/**
+ * Why a WOL response can't be used, or null if it looks like a real page.
+ * wol.jw.org (Akamai) answers some datacenter IPs with "202 Accepted" and an
+ * empty body, or a small challenge page, instead of the content. Those are 2xx,
+ * so `response.ok` alone let them through — and they were cached for hours,
+ * which made every tool report "not found" without any error in the logs.
+ */
+export function wolResponseProblem(status, body) {
+  if (status !== 200) return `HTTP ${status}`;
+  const text = String(body || '');
+  if (!text.trim()) return 'HTTP 200 sem conteúdo';
+  if (text.length < MIN_REAL_PAGE_BYTES && CHALLENGE_RE.test(text)) return `página de desafio anti-robô (${text.length} bytes)`;
+  return null;
+}
+
+function wolHeaders(loc, profile) {
+  const lang = loc?.accept || 'pt-BR,pt;q=0.9';
+  // 'bare' = minimal UA, the same trick that gets jw.org JSON from RackNerd.
+  // Accept-Language is always sent: WOL stalls on requests without it.
+  if (profile === 'bare') return { 'User-Agent': 'Mozilla/5.0', 'Accept-Language': lang };
+  return {
+    'User-Agent': USER_AGENT,
+    Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+    'Accept-Language': lang,
+  };
+}
+
+// Header profile that last worked, tried first next time.
+let preferredProfile = 'browser';
+
 /**
  * Fetch an HTML page from wol.jw.org with locale headers, following redirects.
- * Returns { html, finalUrl }. Responses are cached in memory (default 6h).
+ * Returns { html, finalUrl }. Only real pages are cached (default 6h); block or
+ * challenge responses throw, so the cause shows up instead of an empty result.
  */
 export async function fetchWolHtml(url, loc, { fresh = false } = {}) {
   const key = `${loc?.code || 'x'}|${url}`;
@@ -43,22 +78,25 @@ export async function fetchWolHtml(url, loc, { fresh = false } = {}) {
     if (cached) return cached;
   }
 
-  const response = await fetchWithTimeout(url, {
-    redirect: 'follow',
-    headers: {
-      'User-Agent': USER_AGENT,
-      Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-      'Accept-Language': loc?.accept || 'pt-BR,pt;q=0.9',
-    },
-  });
-
-  if (!response.ok) {
-    throw new Error(`wol.jw.org respondeu HTTP ${response.status} para ${url}`);
+  const profiles = preferredProfile === 'bare' ? ['bare', 'browser'] : ['browser', 'bare'];
+  const problems = [];
+  for (const profile of profiles) {
+    const response = await fetchWithTimeout(url, { redirect: 'follow', headers: wolHeaders(loc, profile) });
+    const body = await response.text();
+    const problem = wolResponseProblem(response.status, body);
+    if (!problem) {
+      if (profile !== preferredProfile) {
+        console.error(`[wol-http] usando cabeçalhos "${profile}" (o outro perfil foi bloqueado)`);
+        preferredProfile = profile;
+      }
+      const value = { html: body, finalUrl: response.url || url };
+      cacheSet(key, value);
+      return value;
+    }
+    console.error(`[wol-http] ${problem} com cabeçalhos "${profile}" para ${url}`);
+    problems.push(`${profile}: ${problem}`);
   }
-
-  const value = { html: await response.text(), finalUrl: response.url || url };
-  cacheSet(key, value);
-  return value;
+  throw new Error(`wol.jw.org não entregou a página (${problems.join('; ')}) para ${url}`);
 }
 
 /**
