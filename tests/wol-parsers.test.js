@@ -19,6 +19,7 @@ import { selectParagraphs, isoWeek, parsePages, parseParagraphRefs } from '../sr
 import { vttToText, extractVideoId, parseVtt, cuesToTimestamped } from '../src/tools/captions-tool.js';
 import { parseBibleChapterJson, verseHtmlToText, sliceByVerse, itemsTouching, chapterDataUrl } from '../src/tools/bible-json.js';
 import { parseDailyText, parseSongbookIndex, parseSong } from '../src/tools/wol-document.js';
+import { pickSongAudio } from '../src/tools/daily-tools.js';
 
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures');
 const fixture = (name) => fs.readFileSync(path.join(dir, name), 'utf8');
@@ -320,4 +321,10 @@ test('review box: título com ". . ." vira o início de cada pergunta', () => {
 test('boxLeadFromHeading: mantém nomes próprios e ignora título sem reticências', () => {
   assert.equal(boxLeadFromHeading('COMO JEOVÁ NOS AJUDA EM RELAÇÃO …'), 'Como Jeová nos ajuda em relação');
   assert.equal(boxLeadFromHeading('QUAL É A SUA RESPOSTA?'), null);
+});
+
+test('pickSongAudio: duração do áudio do cântico para reuniões', () => {
+  const data = { files: { T: { MP3: [{ title: 'Cântico 22', track: 22, duration: 183.4, file: { url: 'https://cfp2.jw-cdn.org/a/x.mp3' } }] } } };
+  assert.deepEqual(pickSongAudio(data, 'T', 22), { duration_seconds: 183, audio_url: 'https://cfp2.jw-cdn.org/a/x.mp3', audio_title: 'Cântico 22' });
+  assert.equal(pickSongAudio({}, 'T', 22), null);
 });

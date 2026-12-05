@@ -2,7 +2,7 @@
  * get_daily_text (Examine as Escrituras Diariamente) and get_song (Cante de Coração).
  */
 import { getLocale, wolUrl, LANG_SCHEMA } from './locale.js';
-import { fetchWolHtml } from './wol-http.js';
+import { fetchWolHtml, fetchJsonCached } from './wol-http.js';
 import { parseDailyText, parseSongbookIndex, parseSong, parseArticleBlocks } from './wol-document.js';
 import { selectParagraphs, parseParagraphRefs, todayInTz } from './study-tools.js';
 
@@ -60,7 +60,7 @@ export async function dailyTextImplementation(args = {}) {
 export const songTool = {
   name: 'get_song',
   description:
-    'Letra de um cântico do "Cante de Coração para Jeová" pelo número (os cânticos da semana vêm em get_meeting_week): título, texto bíblico em que se baseia, estrofes e refrão.',
+    'Letra de um cântico do "Cante de Coração para Jeová" pelo número (os cânticos da semana vêm em get_meeting_week): título, texto bíblico em que se baseia, estrofes e refrão, e a duração do áudio usado nas reuniões (duration_seconds).',
   inputSchema: {
     type: 'object',
     properties: {
@@ -70,6 +70,25 @@ export const songTool = {
     required: ['number'],
   },
 };
+
+// Áudio do cântico na versão para as reuniões (pub "sjjm"). A duração entra no cálculo de horário das
+// reuniões; se a API não responder, a letra continua vindo sem ela.
+export function pickSongAudio(data, meps, n) {
+  const files = data?.files?.[meps]?.MP3 || [];
+  const f = files.find((x) => Number(x.track) === n) || files[0];
+  if (!f || !(Number(f.duration) > 0)) return null;
+  return { duration_seconds: Math.round(Number(f.duration)), audio_url: f.file?.url || null, audio_title: f.title || null };
+}
+
+async function songAudio(n, loc) {
+  const url = `https://b.jw-cdn.org/apis/pub-media/GETPUBMEDIALINKS?output=json&pub=sjjm&fileformat=MP3&alllangs=0&track=${n}&langwritten=${loc.meps}`;
+  try {
+    return pickSongAudio(await fetchJsonCached(url, { bare: true }), loc.meps, n) || { duration_seconds: null };
+  } catch (e) {
+    console.error(`[song] duração do cântico ${n}: ${e.message}`);
+    return { duration_seconds: null };
+  }
+}
 
 export async function songImplementation(args = {}) {
   try {
@@ -81,7 +100,8 @@ export async function songImplementation(args = {}) {
     const url = index[String(n)];
     if (!url) return fail(`Cântico ${n} não encontrado no cancioneiro (${Object.keys(index).length} cânticos listados).`);
     const { html } = await fetchWolHtml(url, loc);
-    return ok({ lang: loc.code, url, ...parseSong(html) });
+    const audio = await songAudio(n, loc);
+    return ok({ lang: loc.code, url, ...parseSong(html), ...audio });
   } catch (error) {
     return fail(`Erro ao buscar o cântico: ${error.message}`);
   }
