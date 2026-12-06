@@ -39,6 +39,18 @@ const toolHandlers = [
   handleUsageNoticeTool,
 ];
 
+export { allTools };
+
+/** Run one tool by name, as the MCP server does. Returns the MCP result, or null for an unknown tool. */
+export async function callTool(name, args = {}) {
+  const request = { params: { name, arguments: args } };
+  for (const handler of toolHandlers) {
+    const result = await handler(request);
+    if (result !== null) return result;
+  }
+  return null;
+}
+
 export function createMcpServer(requestId = 'default') {
   const server = new Server(
     { name: 'jw-mcp', version: SERVER_VERSION },

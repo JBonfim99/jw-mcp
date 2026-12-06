@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import cors from 'cors';
 import express from 'express';
 import { rateLimit } from 'express-rate-limit';
+import { createRestRouter, resolveApiKey } from './rest-api.js';
 import { authorizationHandler } from '@modelcontextprotocol/sdk/server/auth/handlers/authorize.js';
 import { metadataHandler } from '@modelcontextprotocol/sdk/server/auth/handlers/metadata.js';
 import { clientRegistrationHandler } from '@modelcontextprotocol/sdk/server/auth/handlers/register.js';
@@ -320,6 +321,7 @@ export function createHttpApp({
   trustProxy = false,
   maxSessions = MAX_SESSIONS,
   sessionIdleMs = SESSION_IDLE_MS,
+  apiKey = null,
 } = {}) {
   assertHttpBaseUrl(baseUrl, useAuth);
   if (useAuth && !authSecret) {
@@ -344,6 +346,9 @@ export function createHttpApp({
   app.get('/health', (_req, res) => {
     res.json({ status: 'ok' });
   });
+
+  // REST API (JSON) for apps that are not MCP clients; its own key, see rest-api.js
+  app.use('/api/v1', createRestRouter({ apiKey }));
 
   let authMiddleware;
   if (useAuth) {
@@ -421,6 +426,7 @@ export function startHttpServer(env = process.env) {
       useAuth,
       storePath: env.AUTH_STORE_PATH,
       trustProxy,
+      apiKey: resolveApiKey(env),
     });
   } catch (error) {
     console.error(`ERROR: ${error.message}`);
